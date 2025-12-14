@@ -1,0 +1,102 @@
+local npc = script.Parent
+local humanoid = npc:FindFirstChild("Humanoid")
+local rootPart = npc:FindFirstChild("HumanoidRootPart")
+local PathfindingService = game:GetService("PathfindingService")
+local RunService = game:GetService("RunService")
+
+if not humanoid or not rootPart then
+	warn("NPC mal configuré : Humanoid ou HumanoidRootPart manquant")
+	return
+end
+
+-- Animations
+local walkAnim = npc:WaitForChild("WalkAnim")
+local idleAnim = npc:WaitForChild("IdleAnim")
+local walkTrack = humanoid:LoadAnimation(walkAnim)
+local idleTrack = humanoid:LoadAnimation(idleAnim)
+
+-- Points de patrouille
+local patrolPoints = {
+	workspace:WaitForChild("PatrolPoint1"),
+	workspace:WaitForChild("PatrolPoint2"),
+	workspace:WaitForChild("PatrolPoint3"),
+	workspace:WaitForChild("PatrolPoint4")
+}
+
+local patrolTime = 30
+local idleTime = 30
+local detectionRange = 15
+
+-- Fonction pour tuer un joueur
+local function killPlayer(player)
+	if player and player.Character and player.Character:FindFirstChild("Humanoid") then
+		player.Character.Humanoid.Health = 0
+	end
+end
+
+-- Détection permanente
+RunService.Heartbeat:Connect(function()
+	for _, player in pairs(game.Players:GetPlayers()) do
+		if player.Character and player.Character:FindFirstChild("HumanoidRootPart") then
+			local distance = (player.Character.HumanoidRootPart.Position - rootPart.Position).Magnitude
+			if distance <= detectionRange then
+				killPlayer(player)
+			end
+		end
+	end
+end)
+
+-- Déplacement avec Pathfinding
+local function moveTo(part)
+	if part and part:IsA("BasePart") then
+		local path = PathfindingService:CreatePath({
+			AgentRadius = 5,
+			AgentHeight = 7,
+			AgentCanJump = true,
+			AgentJumpHeight = 6,
+			AgentMaxSlope = 45
+		})
+
+		path:ComputeAsync(rootPart.Position, part.Position)
+
+		if path.Status == Enum.PathStatus.Success then
+			local waypoints = path:GetWaypoints()
+
+			walkTrack:Play()
+			for i, waypoint in ipairs(waypoints) do
+				humanoid:MoveTo(waypoint.Position)
+
+				-- Attente jusqu’à ce que le NPC soit proche du waypoint
+				repeat
+					RunService.Heartbeat:Wait()
+				until (rootPart.Position - waypoint.Position).Magnitude <= 5
+
+				if waypoint.Action == Enum.PathWaypointAction.Jump then
+					humanoid.Jump = true
+				end
+			end
+
+			-- Arrivé au point final
+			walkTrack:Stop()
+			idleTrack:Play()
+		else
+			warn("Chemin introuvable vers " .. part.Name)
+			idleTrack:Play()
+		end
+	end
+end
+
+-- Boucle principale
+while true do
+	-- Commence à PatrolPoint1
+	moveTo(patrolPoints[1])
+	wait(idleTime)
+
+	-- Patrouille vers des points aléatoires pendant patrolTime secondes
+	local startTime = tick()
+	while tick() - startTime < patrolTime do
+		local randomPoint = patrolPoints[math.random(1, #patrolPoints)]
+		moveTo(randomPoint)
+		wait(1)
+	end
+end
